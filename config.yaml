@@ -1,0 +1,447 @@
+BRANDS:
+  "7-11":
+    - "7-11"
+    - "711"
+    - "7-eleven"
+    - "小7"
+    - "小七"
+    - "seven"
+    - "統一超"
+  "全家":
+    - "全家"
+    - "FamilyMart"
+    - "family mart"
+    # 全家自有霜淇淋品牌，貼文常寫成商品名前綴。要排在 fami 前面被完整比對掉，
+    # 否則只有 fami 被拔走，剩下的 !ce 會黏在品名開頭（曾產生「ce霜淇淋」）。
+    - "Fami!ce"
+    - "fami"
+  "萊爾富":
+    - "萊爾富"
+    - "Hi-Life"
+    - "hilife"
+  "OK":
+    - "OK超商"
+    - "OKmart"
+    - "OK"
+  "美廉社":
+    - "美廉社"
+    - "美聯社"
+  "其他": []
+
+CRAWL:
+  base_url: "https://www.ptt.cc"
+  board: "CVS"
+  max_pages: 5
+  request_delay_sec: 1.0
+  timeout_sec: 10
+  retries: 3
+  user_agent: "CVS-Radar/0.2 (+https://github.com/local/cvs-radar)"
+  cache_path: ".cvs_radar_seen.json"
+
+SENTIMENT:
+  backend: "lexicon"
+  tag_prior_weight: 0.6
+  llm:
+    enabled: false
+    provider: "openai"
+    model: "gpt-4o-mini"
+    api_key: ""
+    api_key_env: "CVS_RADAR_LLM_API_KEY"
+    fallback_backend: "snownlp"
+
+SCORING:
+  role_weight:
+    author: 1.0
+    commenter: 1.0
+  prior_mean: 0.5
+  prior_strength: 1.0
+  # 0 = no decay. The old 0.005 (139-day half-life) let the prior swamp every
+  # post older than ~1 year: an 81%-positive 2024 product scored 58, the same
+  # as a 50/50 one. Freshness is shown via latestDate, not baked into the score.
+  time_decay_lambda: 0.0
+  per_user_cap: true
+  exclude_self_push: true
+
+PRODUCT_NORMALIZATION:
+  similarity_threshold: 0.86
+  jaccard_threshold: 0.72
+
+PRODUCT_ALIASES:
+  "7-11":
+    "阜杭饅頭豬排蛋": "阜杭豆漿饅頭夾豬排蛋"
+  "全家":
+    "彩虹10蔬湯青醬風味": "彩虹10蔬湯"
+    "植覺生活隨緣素魷魚羹麵": "隨緣素魷魚羹麵"
+
+BRAND_COMPARISON:
+  comparison_terms:
+    - "比較"
+    - "比"
+    - "還是"
+    - "輸"
+    - "贏"
+    - "勝過"
+    - "不如"
+    - "屌打"
+    - "CP值"
+    - "cp值"
+    - "沒有"
+    - "沒"
+  positive_nearby_terms:
+    - "好"
+    - "好吃"
+    - "更好"
+    - "較好"
+    - "比較好"
+    - "比較好吃"
+    - "讚"
+    - "優"
+    - "香"
+    - "划算"
+    - "便宜"
+    - "高"
+    - "強"
+    - "勝"
+    - "贏"
+    - "屌打"
+
+# Reweighted 2026-09-18. The old weights put 95% of the penalty on one_sided
+# (0.35) and single_brand (0.20), neither of which is evidence of astroturfing:
+# single_brand measures shopping at one chain — the normal case — and has a
+# structural floor at small n (5 comments across 4 brands cannot score below
+# 0.40), while one_sided measures liking things. Between them they docked every
+# account with >=5 comments: 1301 of 1301 fell below 1.0, median credibility
+# 0.779, and an account's 5th comment cost it 24% of its weight. Nothing was
+# ever caught — the 0.1 floor was never reached and the minimum observed was
+# 0.456. So the mechanism found no shills and taxed activity instead.
+# The three features that do describe astroturfing — repeated text, 24h bursts,
+# extreme-only scoring — carried 5% of the weight and now carry all of it. That
+# leaves credibility sparse and targeted: 79 of 6984 accounts fall below 0.9.
+SUSPICION:
+  min_activity: 5
+  weight_floor: 0.1
+  feature_weights:
+    # Deliberately zero rather than deleted: the features are still computed and
+    # stored on the profile, so their distributions stay observable if this needs
+    # revisiting. Re-enabling one is a config edit, not a code change.
+    one_sided: 0.00
+    single_brand: 0.00
+    # Having strong opinions is not the same as faking them, so extreme stays a
+    # minor corroborating signal rather than a third of the score.
+    extreme: 0.15
+    template_like: 0.40
+    burst: 0.45
+  burst_window_hours: 24
+  burst_min_count: 3
+
+SHILL_DETECTION:
+  keywords:
+    - "業配"
+    - "葉配"
+  false_positive_contexts:
+    - "茶葉"
+    - "葉子"
+    - "樹葉"
+    - "葉菜"
+    - "葉片"
+  min_comments: 3
+  # An accusation discounts the accused post's AUTHOR, not everyone who spoke
+  # about the product (2026-08-21). Two distinct accounts are required because
+  # 業配 is cheap to shout: 12 of the 16 accused posts in the corpus carry
+  # exactly one accusation. The ratio floor stops a couple of shouts in a very
+  # long thread from reading as a verdict.
+  author_ratio_threshold: 0.05
+  author_min_accusers: 2
+  post_weight_penalty: 0.3
+
+# Recalibrated 2026-07-20 against the live score distribution (median mean
+# 0.56, 90th-pct std 0.26): the old thresholds funneled 69% of products into
+# 褒貶不一 and starved 評價兩極 (std almost never reached 0.30).
+CONSENSUS:
+  n_eff_min: 3.0
+  high_mean: 0.68
+  low_mean: 0.45
+  low_std: 0.25
+  high_std: 0.26
+
+CONFIDENCE_BANDS:
+  - [3.0, "低"]
+  - [8.0, "中"]
+
+# FROZEN (2026-08-18). Categories are decided by the label layer in
+# data/labels/product_category_labels.csv; these keywords are only the fallback
+# for a product nobody has labelled yet. Do not add words here to fix a
+# miscategorised product — the fix is a label, and a keyword edit cannot reach
+# any product that already has one. The category NAMES are load-bearing beyond
+# categorisation: cvs_radar/scoring/identity.py uses them to spot a 商品名稱
+# field that is a bare category word ("甜點") rather than a product.
+PRODUCT_CATEGORIES:
+  "周邊":
+    - "捏捏球"
+    - "吊飾"
+    - "積木"
+    - "置物箱"
+    - "春聯袋"
+    - "盲盒"
+    - "杯組"
+    - "招牌"
+    - "公仔"
+    - "玩具"
+    - "文具"
+    - "週邊"
+    - "襪套"
+    # 集點換購的鍋具是商品周邊，不是食物。這裡要比「便當」的「鍋」更長更具體，
+    # 否則「導磁不沾鍋」會因為帶個「鍋」字被分到便當（麻油雞鍋、部隊鍋才是便當）。
+    - "不沾鍋"
+    - "平底鍋"
+    - "湯鍋"
+    - "炒鍋"
+    - "鍋具"
+  "冰品":
+    - "酷聖霜"
+    - "霜淇淋"
+    - "雪糕"
+    - "冰棒"
+    - "冰淇淋"
+    - "雪餅"
+    - "冰沙"
+    - "冰品"
+    - "聖代"
+    - "甜筒"
+    - "雪燒"
+    - "冰磚"
+    - "酷繽沙"
+    - "檸檬繽球"
+    - "繽球"
+  "飲料":
+    - "拿鐵"
+    - "咖啡"
+    - "奶茶"
+    - "紅茶"
+    - "綠茶"
+    - "烏龍"
+    - "茶園"
+    - "豆漿"
+    - "牛奶"
+    - "鮮奶"
+    - "果汁"
+    - "汽水"
+    - "可樂"
+    - "啤酒"
+    - "思樂冰"
+    - "可可"
+    - "美式"
+    - "卡布"
+    - "氣泡"
+    - "檸檬水"
+    - "鳳梨茶"
+    - "蜜茶"
+    - "冬瓜茶"
+    - "梅子"
+    - "多多"
+    - "貝納頌"
+    - "光泉"
+    - "林鳳營"
+    - "瑞穗"
+    - "御茶園"
+    - "茶裏王"
+    - "原萃"
+    - "麥茶"
+    - "果昔"
+    - "冰茶"
+    - "水果茶"
+    - "芭樂"
+    - "檸檬綠"
+    - "鮮橙"
+    - "葡萄水"
+    - "十六茶"
+    - "濃湯"
+    - "龜記"
+    - "微醉"
+    - "純喫茶"
+    - "青茶"
+  "甜點":
+    - "蛋糕"
+    - "泡芙"
+    - "千層"
+    - "塔"
+    - "捲"
+    - "布丁"
+    - "慕斯"
+    - "銅鑼燒"
+    - "麻糬"
+    - "大福"
+    - "鯛魚燒"
+    - "瑞士捲"
+    - "起司塔"
+    - "蛋塔"
+    - "舒芙蕾"
+    - "提拉米蘇"
+    - "半月燒"
+    - "蛋糕捲"
+    - "奶酪"
+    - "果凍"
+    - "羊羹"
+    - "甜甜圈"
+    - "鬆餅"
+    - "布蕾"
+    - "QQ球"
+    - "蕨餅"
+    - "糰子"
+    - "串糰"
+  "麵包":
+    - "麵包"
+    - "吐司"
+    - "土司"
+    - "貝果"
+    - "餐包"
+    - "菠蘿"
+    - "可頌"
+    - "丹麥"
+    - "法國麵包"
+    - "三明治"
+  "便當":
+    - "便當"
+    - "飯糰"
+    - "御飯糰"
+    - "炒飯"
+    - "燴飯"
+    - "丼"
+    - "排骨"
+    - "雞腿"
+    - "燒肉"
+    - "滷肉"
+    - "油飯"
+    - "炒麵"
+    - "義大利麵"
+    - "拌麵"
+    - "冷麵"
+    - "焗烤"
+    - "餐盒"
+    - "壽司"
+    - "捲餅"
+    - "燉飯"
+    - "涼麵"
+    - "燴麵"
+    - "牛腱"
+    - "沙拉"
+    - "雞飯"
+    - "鰻魚飯"
+    - "豬腳飯"
+    - "叉燒"
+    - "油雞"
+    - "鍋"
+    - "羹"
+    - "焗飯"
+    - "白醬洋芋"
+    - "洋芋"
+    - "佛跳牆"
+    - "鐵板"
+    - "牛肉麵"
+    - "獅子頭"
+    - "鰻魚"
+    - "鐵板麵"
+  "鹹食":
+    - "熱狗"
+    - "肉包"
+    - "雞排"
+    - "鹹酥雞"
+    - "雞心"
+    - "滷味"
+    - "關東煮"
+    - "茶葉蛋"
+    - "包子"
+    - "水餃"
+    - "蒸餃"
+    - "燒賣"
+    - "肉骨茶"
+    - "披薩"
+    - "漢堡"
+    - "潤餅"
+    - "雞塊"
+    - "薯條"
+    - "雞柳"
+    - "豆腐"
+    - "雞堡"
+    - "魚排"
+    - "雞胸"
+    - "唐揚雞"
+    - "脆卷"
+    - "醬燉蛋"
+    - "天婦羅"
+    - "大亨堡"
+    - "蒲燒"
+    - "招財堡"
+    - "好多蛋"
+  "零食":
+    - "洋芋片"
+    - "餅乾"
+    - "糖"
+    - "巧克力"
+    - "軟糖"
+    - "脆條"
+    - "乖乖"
+    - "蝦味先"
+    - "科學麵"
+    - "米果"
+    - "仙貝"
+    - "堅果"
+    - "果乾"
+    - "肉乾"
+    - "魷魚絲"
+    - "玉米片"
+    - "多力多滋"
+    - "多利多茲"
+    - "爆脆捲"
+    - "樂事"
+  "泡麵":
+    - "泡麵"
+    - "速食麵"
+    - "杯麵"
+    - "碗麵"
+    - "拉麵"
+    - "一度贊"
+    - "來一客"
+    - "統一麵"
+    - "滿漢"
+    - "湯麵"
+  "乳品":
+    - "優格"
+    - "優酪"
+    - "優酪乳"
+    - "鮮乳"
+    - "起司"
+    - "乳酪"
+    - "鮮奶油"
+    - "奶酪"
+
+# YouTube review channels read by scripts/youtube_reviews.py. Only the creator's
+# own spoken verdict is used, summarised in our words; comments are never read.
+YOUTUBE:
+  lookback_days: 30
+  max_videos_per_run: 10
+  channels:
+    - {id: "UCuggN8RzbtpxFSd6LHCeXew", name: "那個女生 Kiki"}
+    - {id: "UChDYtWoZDndUFoVSyEzx_og", name: "厭世甜點店"}
+    - {id: "UCvThj7WAusqyprhAQCvTtkw", name: "黃泱綾 Naomi"}
+    - {id: "UCNO2SSDNJqqAaSuh__hekpg", name: "還敢拍片啊!國動"}
+    - {id: "UCa7KELKe1u9mQ5jWMdIB-HQ", name: "阿晋"}
+    - {id: "UCdxq30xO3WDaZ_ZYWf6bgJw", name: "prettyhappyfatty"}
+    - {id: "UC6OPHSFV-fCLhIPMNzp-F7g", name: "安妮與陳"}
+    - {id: "UC4_Ds33FmwzcTDL3G2pbs7g", name: "詹姆士"}
+    - {id: "UCWhFfSAzmpqFDjPaBbol4pw", name: "蔡小汝 RuRu"}
+    - {id: "UCTxlyUNEuicJOux6obR3V5A", name: "毆睨Oni"}
+    - {id: "UC90dLulga6PH3BHpdUWbqKw", name: "JEXI GO 傑希狗"}
+    - {id: "UC3pA_6M7MCBRFJorHVFFwQQ", name: "拼命小姐 PinPin"}
+    - {id: "UC5-bRVmmLqOCbPdXH4-uc4w", name: "桑潔魚"}
+    - {id: "UCAXvyKuBMx2U5uZmiipPsIw", name: "方語晴ikuEAT"}
+    - {id: "UCkkN7NqX4rgnsE-jsH-wgbg", name: "超商食探局"}
+    - {id: "UC3hi3cz42bDrqozo8UkyU1A", name: "SunnyYummy"}
+    - {id: "UCoo_2j6ueKxqp3j4NcNg9zw", name: "吃這個好不好"}
+    - {id: "UCuTYW0IJthW5oztb-j77HBQ", name: "恩熙俊 aka MC Jeng"}
+    - {id: "UCAfcy122TZHqDQMMAwfbvBQ", name: "見習網美小吳"}
+    - {id: "UCFsNxYnUEs4tcqyddJhW43g", name: "喪屍老爸"}
+
+PRIVACY:
+  hash_salt: "cvs-radar-local-v0"
+  public_include_contributors: false

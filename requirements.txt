@@ -1,0 +1,2 @@
+# Backwards-compatible install entry point for the active pipeline.
+.[core,api,nlp-optional]
